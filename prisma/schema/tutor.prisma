@@ -1,0 +1,35 @@
+model Tutor {
+    id                    String       @id @default(ulid())
+    userId                String       @unique
+    name                  String
+    email                 String       @unique
+    profilePhoto          String?
+    contactNumber         String       @unique
+    timezone              String       @default("UTC")
+    availabilityStartTime String       // HH:mm format (e.g., "22:19")
+    availabilityEndTime   String       // HH:mm format (e.g., "23:19")
+    availableDays         DaysOfWeek[]
+    status                TutorStatus   @default(ACTIVE)
+    avgRating             Float? @default(0)
+    experienceYears       Int
+    educationLevel        String
+    hourlyRate            Float
+    designation           String
+    isDeleted             Boolean      @default(false)
+    deletedAt             DateTime?
+    createdAt             DateTime     @default(now())
+    updatedAt             DateTime     @updatedAt
+
+    //relations
+    User            User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+    tutorCategory   TutorCategory[]
+    
+    bookings        Booking[]
+    reviews         Review[]
+
+
+    @@map("tutor")
+    @@index([userId], name: "tutor_user_id_idx")
+    @@index([isDeleted], name: "tutor_is_deleted_idx")
+    @@index([avgRating], name: "tutor_avg_rating_idx")
+}

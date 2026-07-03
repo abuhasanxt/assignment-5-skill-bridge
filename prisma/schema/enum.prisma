@@ -1,0 +1,41 @@
+
+
+enum UserStatus {
+    ACTIVE
+    BANNED
+}
+enum UserRole {
+    STUDENT
+    TUTOR
+    ADMIN
+}
+
+
+enum DaysOfWeek {
+    MONDAY
+    TUESDAY
+    WEDNESDAY
+    THURSDAY
+    FRIDAY
+    SATURDAY
+    SUNDAY
+}
+
+enum BookingStatus {
+    PENDING
+    ACCEPTED
+    REJECTED
+    COMPLETED
+}
+
+enum TutorStatus {
+    ACTIVE
+    INACTIVE
+    BANNED
+}
+
+
+enum PaymentStatus {
+  PAID
+  UNPAID
+}

@@ -1,0 +1,10 @@
+.env
+node_modules
+.env.*
+!.env.example
+dist
+
+/src/generated
+/src/app/generated
+
+prisma/migrations

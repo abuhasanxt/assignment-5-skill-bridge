@@ -1,0 +1,29 @@
+model Category {
+    id               String           @id @default(uuid())
+    slug             String           @unique
+    name             String           @unique
+    description      String
+    isDeleted        Boolean          @default(false)
+    deletedAt        DateTime?
+    createdAt        DateTime         @default(now())
+    updatedAt        DateTime         @updatedAt
+    tutorCategories TutorCategory[]
+
+    @@index([isDeleted], name: "category_is_deleted_idx")
+    @@map("category")
+}
+
+model TutorCategory {
+    id         String   @id @default(ulid())
+    categoryId String
+    tutorId    String
+
+    //relations
+    Category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+    Tutor Tutor @relation(fields: [tutorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+    @@map("tutor_category")
+    @@unique([tutorId, categoryId])
+    @@index([tutorId], name: "tutor_category_tutor_id_idx")
+    @@index([categoryId], name: "tutor_category_category_id_idx")
+}
