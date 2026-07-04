@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import status from "http-status";
 import { auth } from "../../lib/auth.js";
 import { IAuth, IChangePasswordPayload } from "./auth.type.js";
