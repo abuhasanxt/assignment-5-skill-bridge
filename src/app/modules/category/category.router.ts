@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router } from "express";
 import prismaPkg from "../../generated/prisma/index.js";
 import { CategoryController } from "./category.controller.js";

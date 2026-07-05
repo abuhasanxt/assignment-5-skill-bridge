@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import status from "http-status";
 import { prisma } from "../../lib/prisma.js";
 import AppError from "../../errorHalpers/AppError.js";

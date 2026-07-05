@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   getBookingDurationInMinutes,
   validateBookingAgainstTutorAvailability,
@@ -16,135 +17,126 @@ import {
 } from "./booking.constent.js";
 import {
   BookingStatus,
-  DaysOfWeek,
   PaymentStatus,
   UserRole,
-  Tutor,
 } from "../../generated/prisma/client.js";
 import { stripe } from "../../config/stripe.config.js";
 import { envVars } from "../../config/env.js";
 import { IReviewCreateInput } from "../review/review.type.js";
 
 const createBooking = async (payload: IBookingCreateInput) => {
-  try {
-    const { userId, tutorId, payload: bookingData } = payload;
+  const { userId, tutorId, payload: bookingData } = payload;
 
-    // Validate student exists
-    const student = await prisma.student.findUnique({
-      where: { userId },
+  // Validate student exists
+  const student = await prisma.student.findUnique({
+    where: { userId },
+  });
+
+  if (!student) {
+    throw new AppError(status.NOT_FOUND, "Student not found");
+  }
+
+  // Validate tutor exists and is not deleted
+  const tutor = await prisma.tutor.findUnique({
+    where: { id: tutorId, isDeleted: false },
+  });
+
+  if (!tutor) {
+    throw new AppError(status.NOT_FOUND, "Tutor not found or has been deleted");
+  }
+
+  // Validate booking is within tutor's availability
+  validateBookingAgainstTutorAvailability(
+    new Date(bookingData.startDateTime),
+    new Date(bookingData.endDateTime),
+    tutor,
+  );
+
+  // Calculate duration in minutes
+  const durationMinutes = getBookingDurationInMinutes(
+    bookingData.startDateTime,
+    bookingData.endDateTime,
+  );
+
+  // Calculate price based on tutor's hourly rate
+  const price = await calculateBookingPrice({
+    tutorid: tutorId,
+    durationMinutes,
+  });
+
+  // Create booking, payment, and Stripe session in a transaction
+  const result = await prisma.$transaction(async (tx: typeof prisma) => {
+    const newBooking = await tx.booking.create({
+      data: {
+        studentId: student.id,
+        tutorId,
+        startDateTime: new Date(bookingData.startDateTime),
+        endDateTime: new Date(bookingData.endDateTime),
+        price,
+        duration: durationMinutes,
+      },
+      include: {
+        Student: true,
+        Tutor: true,
+      },
     });
 
-    if (!student) {
-      throw new AppError(status.NOT_FOUND, "Student not found");
-    }
-
-    // Validate tutor exists and is not deleted
-    const tutor = await prisma.tutor.findUnique({
-      where: { id: tutorId, isDeleted: false },
+    // Create associated payment record
+    const payment = await tx.payment.create({
+      data: {
+        amount: price,
+        transactionId: crypto.randomUUID(),
+        bookingId: newBooking.id,
+        status: PaymentStatus.UNPAID,
+      },
     });
 
-    if (!tutor) {
-      throw new AppError(
-        status.NOT_FOUND,
-        "Tutor not found or has been deleted",
-      );
-    }
-
-    // Validate booking is within tutor's availability
-    validateBookingAgainstTutorAvailability(
-      new Date(bookingData.startDateTime),
-      new Date(bookingData.endDateTime),
-      tutor,
-    );
-
-    // Calculate duration in minutes
-    const durationMinutes = getBookingDurationInMinutes(
-      bookingData.startDateTime,
-      bookingData.endDateTime,
-    );
-
-    // Calculate price based on tutor's hourly rate
-    const price = await calculateBookingPrice({
-      tutorid: tutorId,
-      durationMinutes,
-    });
-
-    // Create booking, payment, and Stripe session in a transaction
-    const result = await prisma.$transaction(async (tx: typeof prisma) => {
-      const newBooking = await tx.booking.create({
-        data: {
-          studentId: student.id,
-          tutorId,
-          startDateTime: new Date(bookingData.startDateTime),
-          endDateTime: new Date(bookingData.endDateTime),
-          price,
-          duration: durationMinutes,
-        },
-        include: {
-          Student: true,
-          Tutor: true,
-        },
-      });
-
-      // Create associated payment record
-      const payment = await tx.payment.create({
-        data: {
-          amount: price,
-          transactionId: crypto.randomUUID(),
-          bookingId: newBooking.id,
-          status: PaymentStatus.UNPAID,
-        },
-      });
-
-      // Create Stripe Checkout Session immediately
-      const session = await stripe.checkout.sessions.create({
-        mode: "payment",
-        payment_method_types: ["card"],
-        line_items: [
-          {
-            price_data: {
-              currency: "usd",
-              product_data: {
-                name: `Tutoring Session with ${tutor.name || "Tutor"}`,
-                description: `Booking ID: ${newBooking.id}\nDate: ${newBooking.startDateTime.toISOString()}`,
-              },
-              unit_amount: Math.round(price * 100), // Convert to cents
+    // Create Stripe Checkout Session immediately
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      payment_method_types: ["card"],
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: `Tutoring Session with ${tutor.name || "Tutor"}`,
+              description: `Booking ID: ${newBooking.id}\nDate: ${newBooking.startDateTime.toISOString()}`,
             },
-            quantity: 1,
+            unit_amount: Math.round(price * 100), // Convert to cents
           },
-        ],
-        metadata: {
-          bookingId: newBooking.id,
-          paymentId: payment.id,
+          quantity: 1,
         },
-        success_url: `${envVars.FRONTEND_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${envVars.FRONTEND_URL}/payment/cancel?booking_id=${newBooking.id}`,
-      });
+      ],
+      metadata: {
+        bookingId: newBooking.id,
+        paymentId: payment.id,
+      },
+      success_url: `${envVars.FRONTEND_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${envVars.FRONTEND_URL}/payment/cancel?booking_id=${newBooking.id}`,
+    });
 
-      await tx.booking.update({
-        where : {
-          id : newBooking.id
-        },
-        data: {
-          paymentUrl: session.url
-        }
-      })
-
-      return {
-        booking: newBooking,
-        payment,
+    await tx.booking.update({
+      where: {
+        id: newBooking.id,
+      },
+      data: {
         paymentUrl: session.url,
-      };
+      },
     });
 
     return {
-      booking: result.booking,
-      payment: result.payment,
-      paymentUrl: result.paymentUrl,
+      booking: newBooking,
+      payment,
+      paymentUrl: session.url,
     };
-  } catch (error) {
-    throw error;
-  }
+  });
+
+  return {
+    booking: result.booking,
+    payment: result.payment,
+    paymentUrl: result.paymentUrl,
+  };
 };
 
 const getAllBookings = async (
@@ -321,7 +313,6 @@ const confirmBooking = async (bookingId: string, meetingLink: string) => {
 const completeBooking = async ({
   bookingId,
   payload,
-
 }: {
   bookingId: string;
   payload: IReviewCreateInput;
@@ -330,9 +321,9 @@ const completeBooking = async ({
     where: { id: bookingId },
     include: {
       Student: true,
-      Tutor: true
-    }
-  })
+      Tutor: true,
+    },
+  });
 
   if (!booking) {
     throw new AppError(status.NOT_FOUND, "Booking not found");
@@ -383,5 +374,5 @@ export const BookingService = {
   hardDeleteBooking,
   changeBookingStatus,
   confirmBooking,
-  completeBooking
+  completeBooking,
 };
